@@ -9,6 +9,8 @@ if (!isset($_SESSION['id_user'])) {
 }
 
 $id_user = intval($_SESSION['id_user']);
+$user_profil = mysqli_fetch_assoc(mysqli_query($koneksi, "SELECT alamat_lengkap FROM users WHERE id_user = $id_user"));
+$alamat_profil = trim((string) ($user_profil['alamat_lengkap'] ?? ''));
 
 // ---------------------------------------------------------
 // PROSES HAPUS ITEM DARI KERANJANG
@@ -244,7 +246,14 @@ $jumlah_keranjang = count($data_keranjang);
 
                             <div class="mb-3">
                                 <label class="fw-bold small mb-2 text-dark">Alamat Pengiriman</label>
-                                <textarea name="alamat" class="form-control form-control-sm" style="border-radius: 12px;" rows="3" placeholder="Masukkan alamat lengkap pengiriman..." required></textarea>
+                                <textarea name="alamat" class="form-control form-control-sm" style="border-radius: 12px;" rows="3" placeholder="Masukkan alamat lengkap pengiriman..." required><?= htmlspecialchars($alamat_profil); ?></textarea>
+                                <small class="d-block mt-1 fw-medium text-muted">
+                                    <?php if ($alamat_profil !== ''): ?>
+                                        Diisi otomatis dari profil. Ubah jika perlu. <a href="profil_pelanggan.php" class="fw-bold text-decoration-none" style="color: var(--color-1);">Ubah di profil</a>
+                                    <?php else: ?>
+                                        Alamat profil belum diisi. <a href="profil_pelanggan.php" class="fw-bold text-decoration-none" style="color: var(--color-1);">Isi di profil</a>
+                                    <?php endif; ?>
+                                </small>
                             </div>
 
                             <div class="mb-4">

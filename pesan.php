@@ -259,6 +259,13 @@ $satuan = $meteran ? 'm²' : 'pcs';
                             <div id="alamat_box" class="alamat-box mt-3" style="display:none;">
                                 <label class="field-label" for="alamat_pengiriman"><i class="bi bi-geo-alt-fill me-1" style="color: var(--color-1);"></i>Alamat tujuan</label>
                                 <textarea name="alamat_pengiriman" id="alamat_pengiriman" class="form-control" rows="3" placeholder="Tulis alamat lengkap Anda"><?= htmlspecialchars($user['alamat_lengkap'] ?? ''); ?></textarea>
+                                <small class="d-block mt-2 fw-medium text-muted">
+                                    <?php if (trim((string) ($user['alamat_lengkap'] ?? '')) !== ''): ?>
+                                        Diisi otomatis dari profil. Ubah jika perlu. <a href="profil_pelanggan.php" class="fw-bold text-decoration-none" style="color: var(--color-1);">Ubah di profil</a>
+                                    <?php else: ?>
+                                        Alamat profil belum diisi. <a href="profil_pelanggan.php" class="fw-bold text-decoration-none" style="color: var(--color-1);">Isi di profil</a>
+                                    <?php endif; ?>
+                                </small>
                             </div>
                         </section>
                     </div>

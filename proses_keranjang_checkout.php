@@ -75,12 +75,23 @@ function sisipDinamis($koneksi, $tabel, $ada, $peta, $nilai, $wajib)
     return $id;
 }
 
+function jadikanKolomTeks($koneksi, $tabel, $kolom)
+{
+    $tabel = preg_replace('/[^a-z_]/i', '', $tabel);
+    $kolom = preg_replace('/[^a-z_]/i', '', $kolom);
+    $hasil = mysqli_query($koneksi, "SHOW COLUMNS FROM `$tabel` LIKE '$kolom'");
+    $baris = $hasil ? mysqli_fetch_assoc($hasil) : null;
+    if ($baris && preg_match('/^(var)?char/i', $baris['Type'])) {
+        mysqli_query($koneksi, "ALTER TABLE `$tabel` MODIFY `$kolom` TEXT NULL");
+    }
+}
+
 function pastikanKolomKeranjang($koneksi)
 {
     $ada = kolomTabel($koneksi, 'keranjang');
     $butuh = [
         'spesifikasi_pilihan' => 'TEXT NULL',
-        'file_desain'         => 'VARCHAR(255) NULL',
+        'file_desain'         => 'TEXT NULL',
         'catatan'             => 'TEXT NULL',
         'total_harga'         => 'DECIMAL(15,2) NOT NULL DEFAULT 0',
     ];
@@ -89,6 +100,7 @@ function pastikanKolomKeranjang($koneksi)
             mysqli_query($koneksi, "ALTER TABLE `keranjang` ADD COLUMN `$nama` $definisi");
         }
     }
+    jadikanKolomTeks($koneksi, 'keranjang', 'file_desain');
     return kolomTabel($koneksi, 'keranjang');
 }
 
@@ -98,6 +110,16 @@ function cariSpek($spek, $nama)
         if (strcasecmp($kunci, $nama) === 0) { return (string) $nilai; }
     }
     return '';
+}
+
+function alamatProfil($koneksi, $id_user)
+{
+    $st = mysqli_prepare($koneksi, "SELECT alamat_lengkap FROM users WHERE id_user = ?");
+    mysqli_stmt_bind_param($st, 'i', $id_user);
+    mysqli_stmt_execute($st);
+    $baris = mysqli_fetch_assoc(mysqli_stmt_get_result($st));
+    mysqli_stmt_close($st);
+    return trim((string) ($baris['alamat_lengkap'] ?? ''));
 }
 
 function petaMetodeBayar($nilai)
@@ -126,7 +148,6 @@ function simpanFileDesain($berkas)
 {
     $daftar = daftarBerkas($berkas);
     if (empty($daftar)) { return ''; }
-    if (count($daftar) > 5) { throw new Exception('Maksimal 5 file yang dapat diunggah.'); }
     $diizinkan = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'ai', 'psd', 'cdr', 'eps', 'svg', 'zip', 'rar'];
     foreach ($daftar as $b) {
         if ($b['error'] !== UPLOAD_ERR_OK) { throw new Exception('Gagal mengunggah file desain.'); }
@@ -242,6 +263,7 @@ function buatPesanan($koneksi, $id_user, $items, $pengiriman, $alamat, $metode)
         $id_pesanan = mysqli_insert_id($koneksi);
         mysqli_stmt_close($st);
 
+        jadikanKolomTeks($koneksi, 'detail_pesanan', 'file_desain');
         $ada_detail = kolomTabel($koneksi, 'detail_pesanan');
         foreach ($items as $indeks => $it) {
             $catatan_desain = susunCatatan($it['spesifikasi'], $it['catatan']);
@@ -370,7 +392,10 @@ try {
         $pengiriman = (($_POST['pengiriman'] ?? '') === 'kirim_ojol') ? 'kirim_ojol' : 'ambil_sendiri';
         $alamat = trim($_POST['alamat_pengiriman'] ?? '');
         if ($pengiriman === 'kirim_ojol' && $alamat === '') {
-            keluar('Alamat pengiriman wajib diisi.');
+            $alamat = alamatProfil($koneksi, $id_user);
+        }
+        if ($pengiriman === 'kirim_ojol' && $alamat === '') {
+            keluar('Alamat pengiriman wajib diisi. Isi alamat di form atau di halaman profil.');
         }
         if ($pengiriman !== 'kirim_ojol') { $alamat = ''; }
 
@@ -379,7 +404,8 @@ try {
     }
 
     $alamat = trim($_POST['alamat'] ?? '');
-    if ($alamat === '') { keluar('Alamat pengiriman wajib diisi.'); }
+    if ($alamat === '') { $alamat = alamatProfil($koneksi, $id_user); }
+    if ($alamat === '') { keluar('Alamat pengiriman wajib diisi. Isi alamat di form atau di halaman profil.'); }
     $metode = petaMetodeBayar($_POST['metode_pembayaran'] ?? '');
 
     $mode_pilih = isset($_POST['mode_pilih']);
