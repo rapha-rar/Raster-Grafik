@@ -53,8 +53,8 @@ if(isset($_SESSION['id_user']) && $_SESSION['role'] == 'pelanggan'){
         .card-glass { background: #ffffff; border: 1px solid rgba(87, 142, 245, 0.2); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04); border-radius: 16px; transition: border-color 0.3s ease, box-shadow 0.3s ease; overflow: hidden; }
         .card-glass:hover { box-shadow: 0 8px 24px rgba(35, 115, 244, 0.10); border-color: var(--color-2); }
         .img-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; overflow: hidden; border-radius: 14px 14px 0 0; background: #f1f5f9; }
-        .img-katalog { width: 100%; height: 100%; object-fit: cover; object-position: center; transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); -webkit-backface-visibility: hidden; backface-visibility: hidden; transform: translateZ(0); }
-        .card-glass:hover .img-katalog { transform: scale(1.04) translateZ(0); }
+        .img-katalog { width: 100%; height: 100%; object-fit: cover; object-position: center; transition: transform 0.5s cubic-bezier(0.4, 0, 0.2, 1); }
+        .card-glass:hover .img-katalog { transform: scale(1.04); }
         .carousel-control-prev, .carousel-control-next { opacity: 0; width: 45px; transition: all 0.4s ease; }
         .img-wrap:hover .carousel-control-prev, .img-wrap:hover .carousel-control-next { opacity: 1; }
         .carousel-control-prev-icon, .carousel-control-next-icon { width: 32px; height: 32px; background-color: rgba(255, 255, 255, 0.95); border-radius: 50%; background-size: 50%; box-shadow: 0 4px 15px rgba(0, 0, 0, 0.15); transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
@@ -110,7 +110,7 @@ if(isset($_SESSION['id_user']) && $_SESSION['role'] == 'pelanggan'){
         @media (max-width: 991.98px) { .banner-slide { height: 340px; padding: 36px 56px 60px; } .banner-slider .carousel-control-prev, .banner-slider .carousel-control-next { width: 52px; } .cmyk { left: 56px; } }
         @media (max-width: 767.98px) { .navbar-brand.fs-3 { font-size: 1.4rem !important; } .icon-btn { width: 40px; height: 40px; font-size: 1.1rem; } .banner-slider { border-radius: 22px; } .banner-slide { height: 340px; padding: 40px 22px 58px; } .banner-slide::before { inset: 10px; } .banner-slide::after { left: 32px; right: 32px; bottom: 14px; } .cmyk { left: 22px; top: 18px; } .banner-slider .carousel-control-prev, .banner-slider .carousel-control-next { display: none; } .banner-slider .carousel-indicators { bottom: 28px; } .banner-text { max-width: 100%; } .card-glass { border-radius: 14px; } .img-wrap { border-radius: 12px 12px 0 0; } .card-glass .p-3 { padding: 0.85rem !important; } .card-glass h5 { font-size: 1rem; } .card-glass .btn-grad-primary.btn-sm { font-size: 0.8rem; } }
         @media (max-width: 380px) { .banner-slide { height: 350px; } .banner-title { font-size: 1.75rem; } .banner-text { font-size: 0.82rem; } }
-        @media (hover: none) { .carousel-control-prev, .carousel-control-next { opacity: 1; } .carousel-control-prev-icon, .carousel-control-next-icon { width: 28px; height: 28px; } .card-glass:hover .img-katalog { transform: translateZ(0); } }
+        @media (hover: none) { .carousel-control-prev, .carousel-control-next { opacity: 1; } .carousel-control-prev-icon, .carousel-control-next-icon { width: 28px; height: 28px; } .card-glass:hover .img-katalog { transform: none; } }
         @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
     </style>
 </head>

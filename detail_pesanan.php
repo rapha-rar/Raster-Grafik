@@ -1,37 +1,81 @@
 <?php
 session_start();
 require_once 'config/database.php';
+require_once 'batalkan_kedaluwarsa.php';
+batalkanPesananKedaluwarsa($koneksi);
 if (!isset($_SESSION['id_user']) || $_SESSION['role'] !== 'pelanggan') { header("Location: login.php"); exit(); }
 
 $id_user = $_SESSION['id_user'];
 $id_pesanan = isset($_GET['id']) ? intval($_GET['id']) : 0;
 if ($id_pesanan == 0) { header("Location: dashboard_pelanggan.php"); exit(); }
 
+function uraiCatatan($teks)
+{
+    $spek = [];
+    $catatan = [];
+    $alamat = '';
+    foreach (preg_split('/\R/', (string) $teks) as $baris) {
+        $baris = trim($baris);
+        if ($baris === '') { continue; }
+        if (strpos($baris, 'Spesifikasi: ') === 0) {
+            foreach (explode('; ', substr($baris, 13)) as $pasang) {
+                $p = explode(': ', $pasang, 2);
+                if (count($p) === 2) { $spek[$p[0]] = $p[1]; }
+            }
+        } elseif (strpos($baris, 'Alamat pengiriman: ') === 0) {
+            $alamat = substr($baris, 19);
+        } elseif (strpos($baris, 'Catatan: ') === 0) {
+            $catatan[] = substr($baris, 9);
+        } else {
+            $catatan[] = $baris;
+        }
+    }
+    return [$spek, $catatan, $alamat];
+}
+
+function kelasStatus($nilai)
+{
+    $n = strtolower((string) $nilai);
+    if (strpos($n, 'batal') !== false || strpos($n, 'tolak') !== false || strpos($n, 'kedaluwarsa') !== false) { return 'chip-bad'; }
+    if (strpos($n, 'selesai') !== false || strpos($n, 'lunas') !== false || strpos($n, 'dikirim') !== false || strpos($n, 'siap') !== false) { return 'chip-ok'; }
+    if (strpos($n, 'menunggu') !== false || strpos($n, 'belum') !== false) { return 'chip-wait'; }
+    return 'chip-info';
+}
+
+function rupiah($angka)
+{
+    return 'Rp ' . number_format((float) $angka, 0, ',', '.');
+}
+
 if (isset($_POST['upload_bukti'])) {
     $dir_upload = "public/uploads/bukti_transfer/";
     if (!is_dir($dir_upload)) mkdir($dir_upload, 0777, true);
     if (isset($_FILES['bukti_bayar']) && $_FILES['bukti_bayar']['error'] == 0) {
-        $ext = pathinfo($_FILES['bukti_bayar']['name'], PATHINFO_EXTENSION);
+        $ext = strtolower(pathinfo($_FILES['bukti_bayar']['name'], PATHINFO_EXTENSION));
+        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf'], true)) {
+            echo "<script>alert('Format bukti pembayaran tidak didukung. Gunakan JPG, PNG, atau PDF.'); window.history.back();</script>";
+            exit();
+        }
         $nama_bukti = "BUKTI_" . $id_pesanan . "_" . time() . "." . $ext;
         move_uploaded_file($_FILES['bukti_bayar']['tmp_name'], $dir_upload . $nama_bukti);
-        mysqli_query($koneksi, "UPDATE pesanan SET bukti_bayar = '$nama_bukti', status_pembayaran = 'menunggu_verifikasi' WHERE id_pesanan = $id_pesanan");
+        mysqli_query($koneksi, "UPDATE pesanan SET bukti_bayar = '$nama_bukti', status_pembayaran = 'menunggu_verifikasi' WHERE id_pesanan = $id_pesanan AND status_pesanan <> 'dibatalkan' AND id_user = " . intval($id_user));
         mysqli_query($koneksi, "INSERT INTO riwayat_status (id_pesanan, status, keterangan, diupdate_oleh) VALUES ($id_pesanan, 'Bukti Bayar Diunggah', 'Pelanggan telah mengunggah bukti pembayaran. Menunggu verifikasi dari Admin.', $id_user)");
-        
+
         echo "
         <!DOCTYPE html>
         <html>
         <head>
             <script src='https://cdn.jsdelivr.net/npm/sweetalert2@11'></script>
-            <link href='https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap' rel='stylesheet'>
-            <style>body { font-family: 'Poppins', sans-serif; }</style>
+            <link href='https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;700&display=swap' rel='stylesheet'>
+            <style>body { font-family: 'Plus Jakarta Sans', sans-serif; }</style>
         </head>
-        <body style='background-color:#f4f7f6;'>
+        <body style='background-color:#f8fafc;'>
             <script>
                 Swal.fire({
-                    title: 'Bukti Pembayaran Terunggah!',
-                    text: 'Mohon tunggu verifikasi pembayaran dari tim Admin kami.',
+                    title: 'Bukti pembayaran terunggah',
+                    text: 'Mohon tunggu verifikasi pembayaran dari tim admin kami.',
                     icon: 'success',
-                    confirmButtonColor: '#0088cc',
+                    confirmButtonColor: '#2373F4',
                     confirmButtonText: 'OK'
                 }).then(() => {
                     window.location.href = 'detail_pesanan.php?id=$id_pesanan';
@@ -43,254 +87,434 @@ if (isset($_POST['upload_bukti'])) {
     }
 }
 
-$query_pesanan = "SELECT p.*, d.*, pr.nama_produk, pr.tipe_harga, pr.gambar_katalog FROM pesanan p JOIN detail_pesanan d ON p.id_pesanan = d.id_pesanan JOIN produk pr ON d.id_produk = pr.id_produk WHERE p.id_pesanan = $id_pesanan AND p.id_user = $id_user";
+$query_pesanan = "SELECT p.*, d.*, pr.nama_produk, pr.tipe_harga, pr.gambar_katalog, TIMESTAMPDIFF(SECOND, NOW(), DATE_ADD(p.waktu_pesan, INTERVAL 24 HOUR)) AS sisa_detik FROM pesanan p JOIN detail_pesanan d ON p.id_pesanan = d.id_pesanan JOIN produk pr ON d.id_produk = pr.id_produk WHERE p.id_pesanan = $id_pesanan AND p.id_user = $id_user";
 $result = mysqli_query($koneksi, $query_pesanan);
 if (mysqli_num_rows($result) == 0) { header("Location: dashboard_pelanggan.php"); exit(); }
-$pesanan = mysqli_fetch_assoc($result);
+$daftar_item = [];
+while ($baris = mysqli_fetch_assoc($result)) { $daftar_item[] = $baris; }
+$pesanan = $daftar_item[0];
+
+$total_subtotal = 0;
+$total_biaya_desain = 0;
+$alamat_teks = trim((string) ($pesanan['alamat_pengiriman'] ?? ($pesanan['alamat'] ?? '')));
+foreach ($daftar_item as $indeks => $baris) {
+    $total_subtotal += $baris['subtotal'];
+    $total_biaya_desain += $baris['biaya_desain_custom'];
+    list($spek, $catatan_bebas, $alamat_baris) = uraiCatatan($baris['catatan_desain'] ?? '');
+    $daftar_item[$indeks]['_spek'] = $spek;
+    $daftar_item[$indeks]['_catatan'] = $catatan_bebas;
+    if ($alamat_teks === '' && $alamat_baris !== '') { $alamat_teks = $alamat_baris; }
+}
 
 $query_riwayat = mysqli_query($koneksi, "SELECT * FROM riwayat_status WHERE id_pesanan = $id_pesanan ORDER BY waktu_update ASC");
 $metode_pembayaran = !empty($pesanan['metode_pembayaran']) ? strtolower($pesanan['metode_pembayaran']) : 'qris';
+$belum_bayar = ($pesanan['status_pembayaran'] == 'belum_bayar' && $pesanan['status_pesanan'] != 'dibatalkan');
+$dibatalkan = ($pesanan['status_pesanan'] == 'dibatalkan');
+$bisa_hitung_mundur = ($belum_bayar && $pesanan['status_pesanan'] == 'pending');
+$label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via ojek online' : (($pesanan['metode_pengiriman'] == 'ambil_sendiri') ? 'Ambil sendiri di toko' : str_replace('_', ' ', $pesanan['metode_pengiriman']));
 ?>
-
 <!DOCTYPE html>
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Detail Pesanan - Raster Grafik</title>
-    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detail Pesanan <?= htmlspecialchars($pesanan['nomor_invoice']); ?> - Raster Grafik</title>
+
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..100,700..900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
-    
+
     <style>
-        :root { --biru-rg: #0088cc; --merah-rg: #cc0000; --bg-light: #f4f7f6; }
-        body { 
-            font-family: 'Poppins', sans-serif; 
-            background-color: var(--bg-light); 
-            color: #333; 
-            overflow-x: hidden; 
+        :root {
+            --color-1: #2373F4; --color-2: #578EF5; --color-3: #65D0F4;
+            --grad-primary: linear-gradient(135deg, var(--color-1) 0%, var(--color-2) 100%);
         }
-        .text-merah { color: var(--merah-rg); }
-        .text-biru { color: var(--biru-rg); }
-        
-        #page-loader {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background-color: rgba(255, 255, 255, 0.95); backdrop-filter: blur(5px);
-            display: flex; justify-content: center; align-items: center; z-index: 99999;
-            opacity: 1; visibility: visible; transition: opacity 0.4s ease, visibility 0.4s ease;
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: #0f172a;
+            background: linear-gradient(135deg, #f8fafc 0%, #e2e8f0 50%, #ffffff 100%);
+            background-attachment: fixed;
+            min-height: 100vh;
+            position: relative;
+            overflow-x: hidden;
         }
+
+        .bg-shape1 { position: fixed; top: -10%; left: -10%; width: max(350px, 45vw); height: max(350px, 45vw); border-radius: 50%; background: var(--color-1); filter: blur(120px); opacity: 0.15; z-index: -1; }
+        .bg-shape2 { position: fixed; bottom: -10%; right: -10%; width: max(400px, 50vw); height: max(400px, 50vw); border-radius: 50%; background: var(--color-3); filter: blur(120px); opacity: 0.18; z-index: -1; }
+
+        #page-loader { position: fixed; inset: 0; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(5px); display: flex; justify-content: center; align-items: center; z-index: 2147483000; opacity: 1; visibility: visible; transition: opacity 0.4s ease, visibility 0.4s ease; }
         #page-loader.fade-out { opacity: 0; visibility: hidden; pointer-events: none; }
-        .spinner-container { text-align: center; animation: pulseLoader 1.5s infinite ease-in-out; }
-        @keyframes pulseLoader { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+        .loader-box { text-align: center; }
+        .loader-mark { font-family: 'Archivo', 'Plus Jakarta Sans', sans-serif; font-stretch: 80%; font-weight: 800; font-size: 1.6rem; letter-spacing: -0.01em; color: #0f172a; }
+        .loader-mark b { color: var(--color-1); font-weight: 800; }
+        .loader-bar { width: 140px; height: 12px; margin: 14px auto 0; color: rgba(35, 115, 244, 0.5);
+            background:
+                repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 10px) left bottom / 100% 6px no-repeat,
+                repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 50px) left bottom / 100% 12px no-repeat;
+            animation: ukur 1.4s ease-in-out infinite; }
+        @keyframes ukur { 0% { clip-path: inset(0 100% 0 0); } 60%, 100% { clip-path: inset(0 0 0 0); } }
 
-        .card-custom { border: none; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.04); }
-        
-        .timeline { border-left: 2px dashed #dee2e6; padding-left: 20px; margin-left: 15px; position: relative; }
-        .timeline-item { margin-bottom: 25px; position: relative; }
-        .timeline-item::before { content: ''; position: absolute; left: -27px; top: 5px; width: 14px; height: 14px; border-radius: 50%; background-color: var(--biru-rg); border: 2px solid white; box-shadow: 0 0 0 3px rgba(0,136,204,0.2); }
-        .timeline-item:last-child::before { background-color: var(--merah-rg); box-shadow: 0 0 0 3px rgba(204,0,0,0.2); }
-        .timeline-date { font-size: 0.75rem; font-weight: 500; color: #888; margin-bottom: 4px; }
+        .navbar { background: rgba(255, 255, 255, 0.85) !important; backdrop-filter: blur(25px); border-bottom: 1px solid rgba(226, 232, 240, 0.8); }
+        .navbar > .container { min-height: 52px; }
 
-        /* Mencegah Input File Merusak Layout HP */
+        .btn-nav { transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); }
+        .btn-nav:hover, .btn-nav:focus-visible { background: var(--grad-primary) !important; color: #ffffff !important; border-color: transparent !important; transform: translateY(-3px); box-shadow: 0 8px 20px rgba(35, 115, 244, 0.35) !important; }
+        .btn-nav:focus-visible { outline: 3px solid rgba(101, 208, 244, 0.6); outline-offset: 2px; }
+
+        .font-display, .page-title, .sect-title, .invoice-tag, .total-angka, .rek { font-family: 'Archivo', 'Plus Jakarta Sans', sans-serif; font-stretch: 80%; font-weight: 800; letter-spacing: -0.01em; }
+        .page-title { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.02; color: #0f172a; }
+        .page-head { display: flex; align-items: flex-end; gap: 24px; }
+        .ruler { flex: 1; height: 12px; margin-bottom: 4px; pointer-events: none; color: rgba(35, 115, 244, 0.4);
+            background:
+                repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 10px) left bottom / 100% 6px no-repeat,
+                repeating-linear-gradient(90deg, currentColor 0 1px, transparent 1px 50px) left bottom / 100% 12px no-repeat; }
+
+        .card-glass { background: #ffffff; border: 1px solid rgba(87, 142, 245, 0.2); box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04); border-radius: 16px; }
+        .sect-title { font-size: 1.35rem; line-height: 1; margin: 0; }
+
+        .invoice-tag { display: inline-flex; align-items: center; gap: 6px; background: #0f172a; color: #ffffff; border-radius: 6px; padding: 5px 11px; font-size: 1rem; letter-spacing: 0.02em; }
+        .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; border: 1px solid transparent; }
+        .chip-ok { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        .chip-wait { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+        .chip-bad { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+        .chip-info { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+
+        .item + .item { margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid #e2e8f0; }
+        .item-head { display: flex; align-items: center; gap: 14px; }
+        .item-thumb { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; background: #f1f5f9; flex-shrink: 0; }
+        .item-name { font-weight: 800; font-size: 1.05rem; line-height: 1.25; margin: 0; overflow-wrap: anywhere; }
+        .item-no { font-size: 0.75rem; font-weight: 700; color: #64748b; margin-bottom: 2px; }
+        .item-sub { margin-left: auto; text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .spek { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 1rem 0 0; }
+        .spek > div { background: #f8fafc; border: 1px solid rgba(87, 142, 245, 0.15); border-radius: 10px; padding: 10px 12px; min-width: 0; }
+        .spek dt { font-size: 0.72rem; font-weight: 700; color: #64748b; margin: 0 0 2px; }
+        .spek dd { margin: 0; font-weight: 700; font-size: 0.92rem; overflow-wrap: anywhere; }
+        .spek dd a { color: var(--color-1); text-decoration: none; }
+        .spek dd a:hover { text-decoration: underline; }
+        .catatan-box { margin-top: 10px; padding: 12px; background: #ffffff; border-radius: 10px; border: 1px dashed #cbd5e1; font-size: 0.88rem; font-weight: 500; overflow-wrap: anywhere; }
+        .catatan-box strong { display: block; font-size: 0.72rem; color: #64748b; margin-bottom: 4px; }
+
+        .kirim-box { margin-top: 1.5rem; padding: 14px 16px; border-radius: 12px; background: #f8fafc; border: 1px solid rgba(87, 142, 245, 0.15); font-size: 0.9rem; }
+        .kirim-box strong { display: block; font-size: 0.72rem; color: #64748b; margin-bottom: 2px; }
+
+        .sum { margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e2e8f0; }
+        .sum-row { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; font-size: 0.92rem; font-weight: 500; }
+        .sum-row span:last-child { font-weight: 700; font-variant-numeric: tabular-nums; }
+        .sum-total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 8px; padding-top: 14px; border-top: 1px solid #e2e8f0; }
+        .sum-total span:first-child { font-size: 0.85rem; font-weight: 700; color: #64748b; }
+        .total-angka { font-size: 2rem; line-height: 1.1; color: var(--color-1); font-variant-numeric: tabular-nums; }
+
+        .pay-banner { display: none; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 1rem; border-radius: 14px; background: #ffffff; border: 1px solid rgba(35, 115, 244, 0.45); text-decoration: none; color: #0f172a; box-shadow: 0 4px 14px rgba(35, 115, 244, 0.1); }
+        .pay-banner small { display: block; font-size: 0.72rem; font-weight: 700; color: #64748b; }
+        .pay-banner strong { font-family: 'Archivo', 'Plus Jakarta Sans', sans-serif; font-stretch: 80%; font-weight: 800; font-size: 1.35rem; color: var(--color-1); font-variant-numeric: tabular-nums; }
+
+        .pay-card { border-color: rgba(35, 115, 244, 0.45); }
+        .hitung-mundur { display: inline-flex; align-items: center; gap: 8px; margin-bottom: 1rem; padding: 8px 12px; border-radius: 10px; background: #f8fafc; border: 1px solid rgba(87, 142, 245, 0.2); font-size: 0.85rem; font-weight: 600; color: #475569; }
+        .hitung-mundur b { font-family: 'Archivo', 'Plus Jakarta Sans', sans-serif; font-stretch: 80%; font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; color: #0f172a; letter-spacing: 0.02em; }
+        .hitung-mundur.mendesak, .hitung-mundur.habis { background: #fef2f2; border-color: #fecaca; }
+        .hitung-mundur.mendesak b, .hitung-mundur.habis b { color: #b91c1c; }
+        .bank-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; text-align: center; }
+        .bank-box img.qr { max-width: 150px; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px; }
+        .rek { font-size: 1.7rem; letter-spacing: 0.04em; margin: 6px 0 0; line-height: 1.1; }
+        .field-label { display: block; font-size: 0.85rem; font-weight: 700; color: #334155; margin-bottom: 0.4rem; }
+        .form-control { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 0.6rem 0.9rem; font-weight: 600; transition: 0.3s; }
+        .form-control:focus { background: #ffffff; border-color: var(--color-2); box-shadow: 0 0 0 4px rgba(101, 208, 244, 0.3); }
+        .btn-grad-primary { background: var(--grad-primary); color: white; border-radius: 50px; font-weight: 700; box-shadow: 0 4px 15px rgba(35, 115, 244, 0.3); border: none; transition: 0.3s; }
+        .btn-grad-primary:hover { transform: translateY(-3px); box-shadow: 0 8px 25px rgba(35, 115, 244, 0.5); color: white; }
+
+        .timeline { position: relative; padding-left: 34px; }
+        .timeline::before { content: ''; position: absolute; left: 7px; top: 4px; bottom: 4px; width: 12px; color: rgba(35, 115, 244, 0.45); border-left: 1px solid currentColor;
+            background:
+                repeating-linear-gradient(0deg, currentColor 0 1px, transparent 1px 10px) left center / 6px 100% no-repeat,
+                repeating-linear-gradient(0deg, currentColor 0 1px, transparent 1px 50px) left center / 12px 100% no-repeat; }
+        .timeline-item { position: relative; padding-bottom: 22px; }
+        .timeline-item:last-child { padding-bottom: 0; }
+        .timeline-item::before { content: ''; position: absolute; left: -33px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: #93c5fd; border: 2px solid #ffffff; box-shadow: 0 0 0 1px rgba(35, 115, 244, 0.35); }
+        .timeline-item:last-child::before { background: var(--color-1); box-shadow: 0 0 0 4px rgba(35, 115, 244, 0.2); }
+        .timeline-date { font-size: 0.75rem; font-weight: 600; color: #64748b; margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+        .timeline-title { font-weight: 800; font-size: 0.98rem; margin: 0 0 2px; text-transform: capitalize; }
+        .timeline-note { font-size: 0.82rem; font-weight: 500; color: #475569; margin: 0; line-height: 1.45; }
+
         input[type="file"] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        input[type="file"]::file-selector-button { padding: 0.3em 0.6em; font-size: 0.8rem; margin-right: 8px; }
 
+        .floating-wa { position: fixed; bottom: 25px; right: 25px; background: linear-gradient(135deg, #22c55e, #15803d); color: white; border-radius: 50px; padding: 14px 24px; box-shadow: 0 8px 25px rgba(34,197,94,0.4); z-index: 2147483647; font-weight: 700; text-decoration: none; display: flex; align-items: center; gap: 10px; transition: 0.3s; }
+        .floating-wa:hover { transform: translateY(-4px) scale(1.05); color: white; box-shadow: 0 12px 30px rgba(34,197,94,0.6); }
+
+        @media (max-width: 991.98px) {
+            .pay-banner { display: flex; }
+            .total-angka { font-size: 1.7rem; }
+        }
         @media (max-width: 767.98px) {
-            .card-body, .card-custom { padding: 1.25rem !important; }
-            .list-group-item { flex-direction: column; align-items: flex-start !important; gap: 4px; }
-            .list-group-item > span:last-child { align-self: flex-start; text-align: left !important; }
+            .card-glass { border-radius: 14px; }
+            .card-glass.p-4 { padding: 1.1rem !important; }
+            .page-head { gap: 14px; }
+            .item-head { flex-wrap: wrap; }
+            .item-sub { margin-left: 0; text-align: left; width: 100%; }
+            .spek { gap: 8px; }
+            .spek > div { padding: 9px 10px; }
+        }
+        @media (max-width: 340px) {
+            .spek { grid-template-columns: 1fr; }
+        }
+        @media (min-width: 992px) and (max-height: 700px) {
+            .floating-wa { width: 52px; height: 52px; padding: 0; justify-content: center; }
+            .floating-wa span { display: none !important; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            * { transition: none !important; animation: none !important; }
         }
     </style>
 </head>
 <body>
 
-    <!-- OVERLAY LOADER -->
     <div id="page-loader">
-        <div class="spinner-container">
-            <div class="spinner-border text-primary" role="status" style="width: 3.5rem; height: 3.5rem; border-width: 0.3em; color: #0088cc !important;"></div>
-            <div class="loader-logo mt-3 fw-bold fs-5">
-                <span style="color: #0088cc;">RASTER</span><span style="color: #cc0000;">GRAFIK</span>
-            </div>
-            <small class="text-muted d-block mt-1">Memuat halaman...</small>
+        <div class="loader-box">
+            <div class="loader-mark">RASTER <b>GRAFIK</b></div>
+            <div class="loader-bar" aria-hidden="true"></div>
         </div>
     </div>
 
-    <!-- NAVBAR BERSIH (TANPA NAMA USER) -->
-    <nav class="navbar bg-white shadow-sm mb-4 py-3">
-        <div class="container d-flex justify-content-center justify-content-md-start">
-            <a class="navbar-brand fw-bold fs-4 mb-0" href="index.php">
-                <span class="text-biru">RASTER</span><span class="text-merah">GRAFIK</span>
-            </a>
+    <div class="bg-shape1"></div><div class="bg-shape2"></div>
+
+    <nav class="navbar navbar-expand-lg py-3 sticky-top">
+        <div class="container d-flex align-items-center justify-content-between">
+            <a href="dashboard_pelanggan.php" class="btn btn-nav btn-light bg-white rounded-pill btn-sm px-4 fw-bold shadow-sm border" style="color: var(--color-1);"><i class="bi bi-arrow-left me-2"></i>Kembali</a>
         </div>
     </nav>
 
-    <div class="container pb-5">
-        
-        <!-- BARIS NAVIGASI KEMBALI -->
-        <div class="d-flex align-items-center justify-content-between gap-2 mb-3 px-1">
-            <a href="dashboard_pelanggan.php" class="btn btn-light border btn-sm px-3 rounded-pill text-muted shadow-sm text-nowrap">
-                <i class="bi bi-arrow-left me-1"></i> <span class="d-none d-sm-inline">Kembali ke Dashboard</span><span class="d-inline d-sm-none">Kembali</span>
-            </a>
-            <span class="text-muted small fw-medium text-nowrap">
-                <i class="bi bi-receipt me-1"></i> Detail Pesanan
-            </span>
+    <div class="container py-4 pb-5">
+        <div class="page-head mb-3">
+            <h1 class="page-title m-0">Detail pesanan</h1>
+            <div class="ruler" aria-hidden="true"></div>
         </div>
 
+        <div class="d-flex flex-wrap align-items-center gap-2 mb-4">
+            <span class="invoice-tag"><i class="bi bi-upc-scan"></i><?= htmlspecialchars($pesanan['nomor_invoice']); ?></span>
+            <span class="chip <?= kelasStatus($pesanan['status_pembayaran']); ?>"><i class="bi bi-wallet2"></i><?= htmlspecialchars(ucfirst(str_replace('_', ' ', $pesanan['status_pembayaran']))); ?></span>
+            <?php if (!empty($pesanan['status_pesanan'])): ?>
+                <span class="chip <?= kelasStatus($pesanan['status_pesanan']); ?>"><i class="bi bi-box-seam"></i><?= htmlspecialchars(ucfirst(str_replace('_', ' ', $pesanan['status_pesanan']))); ?></span>
+            <?php endif; ?>
+        </div>
+
+        <?php if ($belum_bayar): ?>
+            <a href="#pembayaran" class="pay-banner">
+                <span><small>Menunggu pembayaran</small><strong><?= rupiah($pesanan['total_tagihan']); ?></strong></span>
+                <span class="btn btn-grad-primary btn-sm px-3">Bayar sekarang</span>
+            </a>
+        <?php endif; ?>
+
         <div class="row g-4">
-            
-            <!-- KOLOM KIRI: RINCIAN PESANAN -->
             <div class="col-12 col-lg-7">
-                <div class="card card-custom p-3 p-md-4 h-100">
-                    
-                    <!-- Header Rincian -->
-                    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center mb-4 pb-3 border-bottom gap-2">
-                        <h4 class="fw-bold mb-0 text-dark fs-5 fs-md-4"><i class="bi bi-card-checklist me-2 text-biru"></i> Rincian Pesanan</h4>
-                        <span class="badge bg-dark rounded-pill fw-medium px-3 py-2 fs-6 shadow-sm"><i class="bi bi-upc-scan me-1"></i> <?= $pesanan['nomor_invoice']; ?></span>
+                <div class="card-glass p-4 p-md-5">
+                    <div class="d-flex align-items-center justify-content-between mb-4">
+                        <h2 class="sect-title">Rincian pesanan</h2>
+                        <span class="text-muted small fw-bold"><?= count($daftar_item); ?> produk</span>
                     </div>
 
-                    <!-- Info Produk -->
-                    <div class="d-flex flex-column flex-sm-row align-items-sm-center mb-4 p-3 rounded-4 bg-light border border-light-subtle gap-3">
-                        <?php $img_src = (strpos($pesanan['gambar_katalog'], 'http') === 0) ? $pesanan['gambar_katalog'] : 'public/uploads/produk/' . $pesanan['gambar_katalog']; ?>
-                        <img src="<?= $img_src; ?>" style="width: 80px; height: 80px; object-fit:cover;" class="rounded-3 shadow-sm flex-shrink-0" alt="Produk">
-                        <div>
-                            <h5 class="fw-bold mb-2 text-dark fs-6 fs-sm-5"><?= htmlspecialchars($pesanan['nama_produk']); ?></h5>
-                            <span class="badge bg-secondary bg-opacity-10 text-secondary border border-secondary-subtle rounded-pill text-capitalize fw-medium px-3">
-                                <i class="bi bi-truck me-1"></i> <?= str_replace('_', ' ', $pesanan['metode_pengiriman']); ?>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- List Spesifikasi -->
-                    <ul class="list-group list-group-flush mb-4 text-muted fw-medium small">
-                        <li class="list-group-item d-flex justify-content-between align-items-center px-2 py-3 border-light">
-                            <span><i class="bi bi-aspect-ratio me-2"></i>Dimensi / Ukuran</span>
-                            <span class="fw-bold text-dark"><?= ($pesanan['tipe_harga'] == 'meteran') ? $pesanan['panjang']."m x ".$pesanan['lebar']."m" : "Satuan (Pcs)"; ?></span>
-                        </li>
-                        <li class="list-group-item d-flex justify-content-between align-items-center px-2 py-3 border-light">
-                            <span><i class="bi bi-box-seam me-2"></i>Jumlah Cetak (QTY)</span>
-                            <span class="fw-bold text-dark"><?= $pesanan['jumlah']; ?></span>
-                        </li>
-                        <li class="list-group-item d-flex justify-content-between align-items-center px-2 py-3 border-light">
-                            <span><i class="bi bi-palette me-2"></i>Desain & File</span>
-                            <span class="text-md-end text-dark">
-                                <?= ($pesanan['opsi_desain'] == 'custom_desain') ? "<span class='badge bg-info bg-opacity-10 text-info fw-semibold rounded-pill mb-1 d-inline-block'><i class='bi bi-brush'></i> Custom Desain</span><br>" : ""; ?>
-                                <?= (!empty($pesanan['file_desain'])) ? "<i class='bi bi-file-earmark-check text-success'></i> File Terlampir" : "<span class='text-muted small'>Tidak ada file</span>"; ?>
-                            </span>
-                        </li>
-                        <li class="list-group-item px-2 py-3 border-light">
-                            <span class="d-block mb-2"><i class="bi bi-journal-text me-2"></i>Catatan Tambahan:</span>
-                            <div class="p-3 bg-light border border-light-subtle rounded-3 small text-dark lh-sm">
-                                <?= (!empty($pesanan['catatan_desain'])) ? htmlspecialchars($pesanan['catatan_desain']) : "Tidak ada instruksi khusus."; ?>
+                    <?php foreach ($daftar_item as $indeks => $item):
+                        $mentah = (string) ($item['gambar_katalog'] ?? '');
+                        $dec = json_decode($mentah, true);
+                        $thumb = is_array($dec) ? ($dec[0] ?? '') : $mentah;
+                        $img_src = (strpos(trim($thumb), 'http') === 0) ? trim($thumb) : 'public/uploads/produk/' . trim($thumb);
+                        $meteran = ($item['tipe_harga'] == 'meteran');
+                        $subtotal_item = $item['subtotal'] + $item['biaya_desain_custom'];
+                    ?>
+                        <article class="item">
+                            <div class="item-head">
+                                <img src="<?= htmlspecialchars($img_src); ?>" class="item-thumb" alt="<?= htmlspecialchars($item['nama_produk']); ?>" onerror="this.onerror=null;this.src='https://via.placeholder.com/100/f1f5f9/0f172a?text=No+Img'">
+                                <div>
+                                    <?php if (count($daftar_item) > 1): ?><div class="item-no">Item <?= $indeks + 1; ?> dari <?= count($daftar_item); ?></div><?php endif; ?>
+                                    <h3 class="item-name"><?= htmlspecialchars($item['nama_produk']); ?></h3>
+                                </div>
+                                <div class="item-sub"><?= rupiah($subtotal_item); ?></div>
                             </div>
-                        </li>
-                    </ul>
 
-                    <!-- Ringkasan Harga -->
-                    <div class="bg-light p-3 p-md-4 rounded-4 border border-light-subtle mt-auto">
-                        <div class="d-flex justify-content-between mb-2 text-muted fw-medium small">
-                            <span>Subtotal Produk:</span>
-                            <span class="fw-bold text-dark">Rp <?= number_format($pesanan['subtotal'], 0, ',', '.'); ?></span>
-                        </div>
-                        <div class="d-flex justify-content-between mb-3 text-muted fw-medium small">
-                            <span>Biaya Desain Custom:</span>
-                            <span class="fw-bold text-dark">Rp <?= number_format($pesanan['biaya_desain_custom'], 0, ',', '.'); ?></span>
-                        </div>
-                        <div class="border-top border-secondary opacity-25 mb-3"></div>
-                        <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center">
-                            <span class="fw-bold fs-6 text-dark mb-1 mb-sm-0">TOTAL TAGIHAN:</span>
-                            <span class="fw-bold fs-4 fs-sm-3 text-merah">Rp <?= number_format($pesanan['total_tagihan'], 0, ',', '.'); ?></span>
+                            <dl class="spek">
+                                <div>
+                                    <dt>Ukuran</dt>
+                                    <dd><?= $meteran ? htmlspecialchars($item['panjang']) . ' m &times; ' . htmlspecialchars($item['lebar']) . ' m' : 'Satuan (pcs)'; ?></dd>
+                                </div>
+                                <div>
+                                    <dt>Jumlah cetak</dt>
+                                    <dd><?= intval($item['jumlah'] ?? ($item['qty'] ?? 1)); ?></dd>
+                                </div>
+                                <?php foreach ($item['_spek'] as $kategori => $nilai): ?>
+                                    <div>
+                                        <dt><?= htmlspecialchars($kategori); ?></dt>
+                                        <dd><?= htmlspecialchars($nilai); ?></dd>
+                                    </div>
+                                <?php endforeach; ?>
+                                <div>
+                                    <dt>Desain</dt>
+                                    <dd><?= ($item['opsi_desain'] == 'custom_desain') ? 'Request custom' : 'Desain mandiri'; ?></dd>
+                                </div>
+                                <div>
+                                    <dt>File desain</dt>
+                                    <dd>
+                                        <?php if (!empty($item['file_desain'])): ?>
+                                            <a href="public/uploads/file_desain/<?= htmlspecialchars($item['file_desain']); ?>" target="_blank" rel="noopener"><i class="bi bi-file-earmark-check me-1"></i>File terlampir</a>
+                                        <?php else: ?>
+                                            <span class="text-muted">Tidak ada file</span>
+                                        <?php endif; ?>
+                                    </dd>
+                                </div>
+                            </dl>
+
+                            <?php if (!empty($item['_catatan'])): ?>
+                                <div class="catatan-box">
+                                    <strong>Catatan</strong>
+                                    <?= nl2br(htmlspecialchars(implode("\n", $item['_catatan']))); ?>
+                                </div>
+                            <?php endif; ?>
+                        </article>
+                    <?php endforeach; ?>
+
+                    <div class="kirim-box">
+                        <strong>Pengiriman</strong>
+                        <span class="fw-bold"><i class="bi bi-truck me-1"></i><?= htmlspecialchars($label_pengiriman); ?></span>
+                        <?php if ($alamat_teks !== ''): ?>
+                            <div class="mt-1 fw-medium"><?= nl2br(htmlspecialchars($alamat_teks)); ?></div>
+                        <?php endif; ?>
+                    </div>
+
+                    <div class="sum">
+                        <div class="sum-row"><span>Subtotal produk</span><span><?= rupiah($total_subtotal); ?></span></div>
+                        <div class="sum-row"><span>Biaya desain custom</span><span><?= rupiah($total_biaya_desain); ?></span></div>
+                        <div class="sum-total">
+                            <span>Total tagihan</span>
+                            <span class="total-angka"><?= rupiah($pesanan['total_tagihan']); ?></span>
                         </div>
                     </div>
                 </div>
             </div>
 
-            <!-- KOLOM KANAN: PEMBAYARAN & TRACKING -->
             <div class="col-12 col-lg-5">
-                
-                <!-- Box Pembayaran (Tampil jika belum lunas) -->
-                <?php if ($pesanan['status_pembayaran'] == 'belum_bayar'): ?>
-                    <div class="card card-custom border border-danger border-opacity-25 p-3 p-md-4 mb-4" style="background-color: #fff9f9;">
-                        <h5 class="fw-bold text-danger mb-1 fs-6 fs-md-5"><i class="bi bi-wallet2 me-2"></i> Selesaikan Pembayaran</h5>
-                        <p class="small text-muted mb-3">Total: <strong class="text-danger fs-6 d-inline d-md-block ms-1 ms-md-0 mt-md-1">Rp <?= number_format($pesanan['total_tagihan'], 0, ',', '.'); ?></strong></p>
+                <?php if ($belum_bayar): ?>
+                    <div class="card-glass pay-card p-4 mb-4" id="pembayaran">
+                        <h2 class="sect-title mb-1">Selesaikan pembayaran</h2>
+                        <p class="text-muted small fw-medium mb-3">Total <strong class="text-dark"><?= rupiah($pesanan['total_tagihan']); ?></strong></p>
 
-                        <!-- Instruksi Transfer -->
-                        <div class="bg-white border rounded-4 p-3 shadow-sm text-center mb-4">
+                        <?php if ($bisa_hitung_mundur): ?>
+                            <div class="hitung-mundur" data-sisa="<?= max(intval($pesanan['sisa_detik']), 0); ?>"><i class="bi bi-clock"></i><span class="hm-label">Bayar dalam</span><b class="hm-waktu">--:--:--</b></div>
+                        <?php endif; ?>
+
+                        <div class="bank-box mb-4">
                             <?php if ($metode_pembayaran == 'qris'): ?>
-                                <span class="badge bg-danger mb-2 px-3 py-1"><i class="bi bi-qr-code-scan me-1"></i> QRIS Instant</span>
-                                <p class="small text-muted mb-2 lh-sm" style="font-size:0.75rem;">Scan QRIS ini dengan GoPay, OVO, DANA, ShopeePay, atau m-Banking:</p>
-                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=RasterGrafik-<?= $pesanan['nomor_invoice']; ?>" class="img-fluid rounded-3 border p-2 mb-2" alt="QRIS Raster Grafik" style="max-width: 150px;">
-                                <small class="d-block fw-bold text-dark">a.n PT Raster Grafik Indonesia</small>
+                                <span class="chip chip-info mb-2"><i class="bi bi-qr-code-scan"></i>QRIS</span>
+                                <p class="small text-muted fw-medium mb-2">Scan dengan GoPay, OVO, DANA, ShopeePay, atau m-Banking.</p>
+                                <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=RasterGrafik-<?= urlencode($pesanan['nomor_invoice']); ?>" class="img-fluid qr mb-2" alt="QRIS Raster Grafik">
+                                <small class="d-block fw-bold">a.n PT Raster Grafik Indonesia</small>
                             <?php elseif ($metode_pembayaran == 'bca'): ?>
-                                <span class="badge bg-primary mb-2 px-3 py-1">Transfer Bank BCA</span>
+                                <span class="chip chip-info mb-2"><i class="bi bi-bank"></i>Transfer Bank BCA</span>
                                 <div class="mt-2">
                                     <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40'><rect width='120' height='40' rx='6' fill='%23003399'/><text x='14' y='28' font-family='Arial, sans-serif' font-weight='900' font-style='italic' font-size='24' fill='%23ffffff' letter-spacing='1'>BCA</text></svg>" height="28" class="mb-2" alt="BCA">
-                                    <h5 class="fw-bold mb-0 text-dark fs-5">123 456 7890</h5>
-                                    <span class="small text-muted" style="font-size:0.75rem;">a.n PT Raster Grafik Indonesia</span>
+                                    <div class="rek">123 456 7890</div>
+                                    <span class="small text-muted fw-medium">a.n PT Raster Grafik Indonesia</span>
                                 </div>
                             <?php elseif ($metode_pembayaran == 'bri'): ?>
-                                <span class="badge bg-primary mb-2 px-3 py-1">Transfer Bank BRI</span>
+                                <span class="chip chip-info mb-2"><i class="bi bi-bank"></i>Transfer Bank BRI</span>
                                 <div class="mt-2">
                                     <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40'><rect width='120' height='40' rx='6' fill='%2300529C'/><text x='20' y='28' font-family='Arial, sans-serif' font-weight='900' font-style='italic' font-size='24' fill='%23ffffff' letter-spacing='1'>BRI</text></svg>" height="28" class="mb-2" alt="BRI">
-                                    <h5 class="fw-bold mb-0 text-dark fs-5">0987 6543 2109 876</h5>
-                                    <span class="small text-muted" style="font-size:0.75rem;">a.n PT Raster Grafik Indonesia</span>
+                                    <div class="rek">0987 6543 2109 876</div>
+                                    <span class="small text-muted fw-medium">a.n PT Raster Grafik Indonesia</span>
                                 </div>
                             <?php endif; ?>
                         </div>
 
-                        <!-- Form Upload -->
                         <form action="" method="POST" enctype="multipart/form-data">
                             <div class="mb-3">
-                                <label class="form-label fw-medium small text-dark"><i class="bi bi-cloud-upload me-1"></i> Upload Bukti Transfer</label>
-                                <input type="file" name="bukti_bayar" class="form-control form-control-sm" accept="image/*" required>
+                                <label class="field-label" for="bukti_bayar"><i class="bi bi-cloud-upload me-1"></i>Upload bukti transfer</label>
+                                <input type="file" name="bukti_bayar" id="bukti_bayar" class="form-control" accept="image/*,application/pdf" required>
                             </div>
-                            <button type="submit" name="upload_bukti" class="btn btn-danger w-100 fw-bold rounded-pill shadow-sm py-2">Kirim Bukti Pembayaran</button>
+                            <button type="submit" name="upload_bukti" class="btn btn-grad-primary w-100 py-3">Kirim bukti pembayaran</button>
                         </form>
+                    </div>
+                <?php elseif ($dibatalkan): ?>
+                    <div class="card-glass p-4 mb-4">
+                        <span class="chip chip-bad mb-2"><i class="bi bi-x-circle"></i>Pesanan dibatalkan</span>
+                        <p class="small fw-medium text-muted mb-0"><?= ($pesanan['status_pembayaran'] == 'kedaluwarsa') ? 'Batas waktu pembayaran 24 jam telah terlewati, jadi pesanan ini dibatalkan otomatis.' : 'Pesanan ini sudah dibatalkan dan tidak dapat dibayar.'; ?></p>
+                    </div>
+                <?php elseif ($pesanan['status_pembayaran'] == 'menunggu_verifikasi'): ?>
+                    <div class="card-glass p-4 mb-4">
+                        <span class="chip chip-wait mb-2"><i class="bi bi-hourglass-split"></i>Menunggu verifikasi</span>
+                        <p class="small fw-medium text-muted mb-0">Bukti pembayaran Anda sudah kami terima dan sedang diverifikasi oleh admin.</p>
                     </div>
                 <?php endif; ?>
 
-                <!-- Live Tracking Timeline -->
-                <div class="card card-custom p-3 p-md-4 h-100">
-                    <h5 class="fw-bold mb-4 text-dark fs-6 fs-md-5"><i class="bi bi-signpost-split me-2 text-biru"></i> Live Tracking</h5>
-                    <div class="timeline mt-2">
-                        <?php while($riwayat = mysqli_fetch_assoc($query_riwayat)): ?>
+                <div class="card-glass p-4">
+                    <h2 class="sect-title mb-4">Live tracking</h2>
+                    <div class="timeline">
+                        <?php while ($riwayat = mysqli_fetch_assoc($query_riwayat)): ?>
                             <div class="timeline-item">
-                                <div class="timeline-date"><i class="bi bi-clock me-1"></i> <?= date('d M Y, H:i', strtotime($riwayat['waktu_update'])); ?></div>
-                                <h6 class="fw-bold mb-1 text-dark text-capitalize fs-6 fs-sm-6"><?= str_replace('_', ' ', $riwayat['status']); ?></h6>
-                                <p class="small text-muted mb-0 lh-sm" style="font-size:0.8rem;"><?= htmlspecialchars($riwayat['keterangan']); ?></p>
+                                <div class="timeline-date"><?= date('d M Y, H:i', strtotime($riwayat['waktu_update'])); ?></div>
+                                <h3 class="timeline-title"><?= htmlspecialchars(str_replace('_', ' ', $riwayat['status'])); ?></h3>
+                                <p class="timeline-note"><?= htmlspecialchars($riwayat['keterangan']); ?></p>
                             </div>
                         <?php endwhile; ?>
                     </div>
                 </div>
-
             </div>
-            
         </div>
     </div>
-    
+
+    <a href="https://wa.me/6281234567890?text=Halo%20Admin..." class="floating-wa" target="_blank"><i class="bi bi-whatsapp fs-4"></i><span class="d-none d-md-inline">Chat Admin</span></a>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script>
-        window.addEventListener('load', function() {
+        window.addEventListener('load', function () {
             const loader = document.getElementById('page-loader');
-            if (loader) loader.classList.add('fade-out');
+            if (loader) { loader.classList.add('fade-out'); }
         });
 
-        document.addEventListener('DOMContentLoaded', function() {
-            const links = document.querySelectorAll('a[href]:not([target="_blank"]):not([href^="#"]):not([href^="javascript"]):not([download])');
+        window.addEventListener('pageshow', function (e) {
             const loader = document.getElementById('page-loader');
+            if (e.persisted && loader) { loader.classList.add('fade-out'); }
+        });
 
-            links.forEach(link => {
-                link.addEventListener('click', function(e) {
-                    if (e.ctrlKey || e.metaKey) return;
-                    if (loader) loader.classList.remove('fade-out');
+        document.addEventListener('DOMContentLoaded', function () {
+            const daftar = document.querySelectorAll('.hitung-mundur');
+            if (daftar.length) {
+                const mulai = Date.now();
+                daftar.forEach(function (el) { el.dataset.batas = mulai + parseInt(el.dataset.sisa, 10) * 1000; });
+                const dua = function (n) { return String(n).padStart(2, '0'); };
+                const muatUlangSekali = function () {
+                    const terakhir = parseInt(sessionStorage.getItem('muatUlangHitungMundur') || '0', 10);
+                    if (Date.now() - terakhir > 30000) {
+                        sessionStorage.setItem('muatUlangHitungMundur', String(Date.now()));
+                        setTimeout(function () { location.reload(); }, 1500);
+                    }
+                };
+                const tick = function () {
+                    const sekarang = Date.now();
+                    daftar.forEach(function (el) {
+                        const sisa = Math.max(0, Math.floor((parseInt(el.dataset.batas, 10) - sekarang) / 1000));
+                        const waktu = el.querySelector('.hm-waktu');
+                        if (sisa <= 0) {
+                            el.classList.add('habis');
+                            el.querySelector('.hm-label').textContent = 'Waktu pembayaran';
+                            waktu.textContent = 'habis';
+                            muatUlangSekali();
+                            return;
+                        }
+                        waktu.textContent = dua(Math.floor(sisa / 3600)) + ':' + dua(Math.floor((sisa % 3600) / 60)) + ':' + dua(sisa % 60);
+                        el.classList.toggle('mendesak', sisa < 3600);
+                    });
+                };
+                tick();
+                setInterval(tick, 1000);
+            }
+
+            const loader = document.getElementById('page-loader');
+            document.querySelectorAll('a[href]:not([target="_blank"]):not([href^="#"]):not([href^="javascript"]):not([download])').forEach(function (link) {
+                link.addEventListener('click', function (e) {
+                    if (e.ctrlKey || e.metaKey) { return; }
+                    if (loader) { loader.classList.remove('fade-out'); }
                 });
             });
-
-            const forms = document.querySelectorAll('form');
-            forms.forEach(form => {
-                form.addEventListener('submit', function() {
-                    if (loader) loader.classList.remove('fade-out');
+            document.querySelectorAll('form').forEach(function (form) {
+                form.addEventListener('submit', function () {
+                    if (loader) { loader.classList.remove('fade-out'); }
                 });
             });
         });

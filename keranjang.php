@@ -89,6 +89,16 @@ $jumlah_keranjang = count($data_keranjang);
         .btn-nav:hover, .btn-nav:focus-visible, .btn-nav.show { background: var(--grad-primary) !important; color: #ffffff !important; border-color: transparent !important; transform: translateY(-3px); box-shadow: 0 8px 20px rgba(35, 115, 244, 0.35) !important; }
         .btn-nav:focus-visible { outline: 3px solid rgba(101, 208, 244, 0.6); outline-offset: 2px; }
 
+        .img-pilih { position: relative; }
+        .pilih-item { position: absolute; top: 6px; left: 6px; width: 22px; height: 22px; margin: 0; cursor: pointer; border: 2px solid #ffffff; border-radius: 6px; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25); z-index: 2; }
+        .form-check-input:checked, .form-check-input:indeterminate { background-color: var(--color-1); border-color: var(--color-1); }
+        .form-check-input:focus { border-color: var(--color-2); box-shadow: 0 0 0 4px rgba(101, 208, 244, 0.35); }
+        .pilih-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; margin-bottom: 1rem; background: #f8fafc; border: 1px solid rgba(87, 142, 245, 0.2); border-radius: 12px; }
+        .pilih-bar label { display: flex; align-items: center; gap: 10px; margin: 0; font-weight: 700; cursor: pointer; }
+        .pilih-bar .form-check-input { margin: 0; width: 20px; height: 20px; cursor: pointer; }
+        .item-keranjang.tidak-dipilih { opacity: 0.55; }
+        .btn-grad-primary:disabled { opacity: 0.5; transform: none; box-shadow: none; cursor: not-allowed; }
+
         .floating-wa { position: fixed; bottom: 25px; right: 25px; background: linear-gradient(135deg, #22c55e, #15803d); color: white; border-radius: 50px; padding: 14px 24px; box-shadow: 0 8px 25px rgba(34,197,94,0.4); z-index: 1000; font-weight: 700; text-decoration: none; display: flex; align-items: center; gap: 10px; transition: 0.3s; }
         .floating-wa:hover { transform: translateY(-4px) scale(1.05); color: white; box-shadow: 0 12px 30px rgba(34,197,94,0.6); }
     </style>
@@ -128,11 +138,17 @@ $jumlah_keranjang = count($data_keranjang);
             </div>
         <?php else: ?>
             <form action="proses_keranjang_checkout.php" method="POST">
+                <input type="hidden" name="mode_pilih" value="1">
                 <div class="row g-4">
                     <!-- LIST ITEM KERANJANG -->
                     <div class="col-lg-8">
                         <div class="card-glass p-4">
                             <h6 class="fw-bold mb-3 pb-2" style="border-bottom: 1px solid rgba(87,142,245,0.2);">Daftar Produk (<?= $jumlah_keranjang; ?> Item)</h6>
+
+                            <div class="pilih-bar">
+                                <label for="pilihSemua"><input type="checkbox" id="pilihSemua" class="form-check-input" checked>Pilih semua</label>
+                                <span id="jumlahDipilih" class="small text-muted fw-bold"><?= $jumlah_keranjang; ?> dari <?= $jumlah_keranjang; ?> dipilih</span>
+                            </div>
 
                             <?php foreach ($data_keranjang as $item):
                                 $gbr_raw = $item['gambar_katalog'];
@@ -140,10 +156,11 @@ $jumlah_keranjang = count($data_keranjang);
                                 $thumb = is_array($dec) ? ($dec[0] ?? 'default') : $gbr_raw;
                                 $img_src = (strpos(trim($thumb), 'http') === 0) ? trim($thumb) : 'public/uploads/produk/' . trim($thumb);
                             ?>
-                                <div class="card-glass hoverable p-3 mb-3">
+                                <div class="card-glass hoverable item-keranjang p-3 mb-3">
                                     <div class="row align-items-center g-3">
                                         <!-- Foto -->
-                                        <div class="col-3 col-sm-2">
+                                        <div class="col-3 col-sm-2 img-pilih">
+                                            <input type="checkbox" name="pilih[]" value="<?= intval($item['id_keranjang']); ?>" data-total="<?= (float) $item['total_harga']; ?>" class="form-check-input pilih-item" checked aria-label="Pilih <?= htmlspecialchars($item['nama_produk']); ?>">
                                             <img src="<?= htmlspecialchars($img_src); ?>" class="item-img" alt="Produk" onerror="this.src='https://via.placeholder.com/100/f1f5f9/0f172a?text=No+Img'">
                                         </div>
 
@@ -155,7 +172,7 @@ $jumlah_keranjang = count($data_keranjang);
                                                 <?php if ($item['tipe_harga'] == 'meteran'): ?>
                                                     <span><i class="bi bi-aspect-ratio me-1"></i> Ukuran: <b><?= $item['panjang']; ?>m × <?= $item['lebar']; ?>m</b> (<?= $item['panjang'] * $item['lebar']; ?> m²)</span>
                                                 <?php else: ?>
-                                                    <span><i class="bi bi-box me-1"></i> Jumlah: <b><?= $item['jumlah']; ?> Pcs</b></span>
+                                                    <span><i class="bi bi-box me-1"></i> Jumlah: <b><?= $item['jumlah'] ?? $item['qty'] ?? $item['kuantitas'] ?? 1; ?> Pcs</b></span>
                                                 <?php endif; ?>
                                             </div>
 
@@ -173,7 +190,7 @@ $jumlah_keranjang = count($data_keranjang);
                                             <?php endif; ?>
 
                                             <?php if (!empty($item['file_desain'])): ?>
-                                                <small class="d-block harga-biru fw-medium"><i class="bi bi-file-earmark-arrow-up me-1"></i> Desain: <?= htmlspecialchars($item['file_desain']); ?></small>
+                                                <small class="d-block harga-biru fw-medium"><i class="bi bi-file-earmark-arrow-up me-1"></i> File: <?= count(array_filter(explode(',', $item['file_desain']))); ?> berkas</small>
                                             <?php endif; ?>
                                             <?php if (!empty($item['catatan'])): ?>
                                                 <small class="d-block text-muted fst-italic">"<?= htmlspecialchars($item['catatan']); ?>"</small>
@@ -206,8 +223,12 @@ $jumlah_keranjang = count($data_keranjang);
                             <h6 class="fw-bold mb-3 pb-2" style="border-bottom: 1px solid rgba(87,142,245,0.2);">Ringkasan Pembayaran</h6>
 
                             <div class="d-flex justify-content-between mb-2">
+                                <span class="text-muted fw-medium">Produk dipilih</span>
+                                <strong id="jumlahRingkas"><?= $jumlah_keranjang; ?></strong>
+                            </div>
+                            <div class="d-flex justify-content-between mb-2">
                                 <span class="text-muted fw-medium">Total Subtotal</span>
-                                <strong>Rp <?= number_format($total_keseluruhan, 0, ',', '.'); ?></strong>
+                                <strong class="js-total">Rp <?= number_format($total_keseluruhan, 0, ',', '.'); ?></strong>
                             </div>
                             <div class="d-flex justify-content-between mb-3">
                                 <span class="text-muted fw-medium">Biaya Pengiriman</span>
@@ -218,7 +239,7 @@ $jumlah_keranjang = count($data_keranjang);
 
                             <div class="d-flex justify-content-between align-items-center mb-4">
                                 <span class="fw-bold text-dark fs-6">Total Pembayaran</span>
-                                <span class="fw-bold harga-biru fs-4">Rp <?= number_format($total_keseluruhan, 0, ',', '.'); ?></span>
+                                <span class="fw-bold harga-biru fs-4 js-total">Rp <?= number_format($total_keseluruhan, 0, ',', '.'); ?></span>
                             </div>
 
                             <div class="mb-3">
@@ -235,8 +256,8 @@ $jumlah_keranjang = count($data_keranjang);
                                 </select>
                             </div>
 
-                            <button type="submit" class="btn btn-grad-primary w-100 py-3">
-                                <i class="bi bi-credit-card me-2"></i>Buat Pesanan Sekarang
+                            <button type="submit" id="tombolCheckout" class="btn btn-grad-primary w-100 py-3">
+                                <i class="bi bi-credit-card me-2"></i><span id="labelCheckout">Buat pesanan (<?= $jumlah_keranjang; ?>)</span>
                             </button>
                         </div>
                     </div>
@@ -248,5 +269,42 @@ $jumlah_keranjang = count($data_keranjang);
     <a href="https://wa.me/6281234567890?text=Halo%20Admin..." class="floating-wa" target="_blank"><i class="bi bi-whatsapp fs-4"></i><span class="d-none d-md-inline">Chat Admin</span></a>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const kotak = Array.from(document.querySelectorAll('.pilih-item'));
+            const semua = document.getElementById('pilihSemua');
+            if (!kotak.length || !semua) { return; }
+            const rupiah = new Intl.NumberFormat('id-ID');
+
+            function hitung() {
+                let total = 0;
+                let jumlah = 0;
+                kotak.forEach(function (k) {
+                    if (k.checked) {
+                        total += parseFloat(k.dataset.total) || 0;
+                        jumlah++;
+                    }
+                    k.closest('.item-keranjang').classList.toggle('tidak-dipilih', !k.checked);
+                });
+                document.querySelectorAll('.js-total').forEach(function (e) { e.textContent = 'Rp ' + rupiah.format(Math.round(total)); });
+                document.getElementById('jumlahDipilih').textContent = jumlah + ' dari ' + kotak.length + ' dipilih';
+                document.getElementById('jumlahRingkas').textContent = jumlah;
+                document.getElementById('tombolCheckout').disabled = (jumlah === 0);
+                document.getElementById('labelCheckout').textContent = jumlah > 0 ? 'Buat pesanan (' + jumlah + ')' : 'Pilih produk dulu';
+                semua.checked = (jumlah === kotak.length);
+                semua.indeterminate = (jumlah > 0 && jumlah < kotak.length);
+            }
+
+            semua.addEventListener('change', function () {
+                kotak.forEach(function (k) { k.checked = semua.checked; });
+                hitung();
+            });
+            kotak.forEach(function (k) { k.addEventListener('change', hitung); });
+            document.querySelector('form').addEventListener('submit', function (e) {
+                if (!kotak.some(function (k) { return k.checked; })) { e.preventDefault(); }
+            });
+            hitung();
+        });
+    </script>
 </body>
 </html>

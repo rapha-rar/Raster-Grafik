@@ -10,13 +10,44 @@ if (!isset($_SESSION['id_user']) || $_SESSION['role'] !== 'admin') {
 $dir = 'public/uploads/kategori/';
 if (!is_dir($dir)) mkdir($dir, 0777, true);
 
+function simpanGambarKategori($tmp, $dir, $prefix) {
+    $info = @getimagesize($tmp);
+    if (!$info) { return false; }
+    $tipe = $info[2];
+    if ($tipe === IMAGETYPE_JPEG) { $src = @imagecreatefromjpeg($tmp); }
+    elseif ($tipe === IMAGETYPE_PNG) { $src = @imagecreatefrompng($tmp); }
+    elseif ($tipe === IMAGETYPE_WEBP && function_exists('imagecreatefromwebp')) { $src = @imagecreatefromwebp($tmp); }
+    else { return false; }
+    if (!$src) { return false; }
+    if ($tipe === IMAGETYPE_JPEG && function_exists('exif_read_data')) {
+        $exif = @exif_read_data($tmp);
+        $o = $exif['Orientation'] ?? 1;
+        if ($o == 3) { $src = imagerotate($src, 180, 0); }
+        elseif ($o == 6) { $src = imagerotate($src, -90, 0); }
+        elseif ($o == 8) { $src = imagerotate($src, 90, 0); }
+    }
+    $lebar = imagesx($src);
+    $tinggi = imagesy($src);
+    $sisi = min($lebar, $tinggi);
+    $x = intval(($lebar - $sisi) / 2);
+    $y = intval(($tinggi - $sisi) / 2);
+    $target = min($sisi, 800);
+    $dst = imagecreatetruecolor($target, $target);
+    imagefill($dst, 0, 0, imagecolorallocate($dst, 255, 255, 255));
+    imagecopyresampled($dst, $src, 0, 0, $x, $y, $target, $target, $sisi, $sisi);
+    $nama = $prefix . time() . '_' . uniqid() . '.jpg';
+    $ok = imagejpeg($dst, $dir . $nama, 92);
+    imagedestroy($src);
+    imagedestroy($dst);
+    return $ok ? $nama : false;
+}
+
 if (isset($_POST['tambah'])) {
     $nama = mysqli_real_escape_string($koneksi, $_POST['nama_kategori']);
     $gambar = '';
     if(isset($_FILES['gambar']['name']) && $_FILES['gambar']['error'] == 0){
-        $ext = pathinfo($_FILES['gambar']['name'], PATHINFO_EXTENSION);
-        $gambar = time() . '_' . uniqid() . '.' . $ext;
-        move_uploaded_file($_FILES['gambar']['tmp_name'], $dir . $gambar);
+        $hasil = simpanGambarKategori($_FILES['gambar']['tmp_name'], $dir, '');
+        if ($hasil) { $gambar = $hasil; }
     }
     mysqli_query($koneksi, "INSERT INTO kategori (nama_kategori, gambar_kategori) VALUES ('$nama', '$gambar')");
     header("Location: admin_kategori.php");
@@ -32,10 +63,11 @@ if (isset($_POST['edit'])) {
     $gambar = $d_old['gambar_kategori'];
     
     if(isset($_FILES['gambar']['name']) && $_FILES['gambar']['error'] == 0){
-        if ($gambar && file_exists($dir . $gambar)) unlink($dir . $gambar);
-        $ext = pathinfo($_FILES['gambar']['name'], PATHINFO_EXTENSION);
-        $gambar = time() . '_edit_' . uniqid() . '.' . $ext;
-        move_uploaded_file($_FILES['gambar']['tmp_name'], $dir . $gambar);
+        $hasil = simpanGambarKategori($_FILES['gambar']['tmp_name'], $dir, 'edit_');
+        if ($hasil) {
+            if ($gambar && file_exists($dir . $gambar)) unlink($dir . $gambar);
+            $gambar = $hasil;
+        }
     }
     mysqli_query($koneksi, "UPDATE kategori SET nama_kategori='$nama', gambar_kategori='$gambar' WHERE id_kategori=$id");
     header("Location: admin_kategori.php");
@@ -91,6 +123,7 @@ while($r = mysqli_fetch_assoc($kategori)) $data_kat[] = $r;
                     <span class="text-secondary fs-6 fw-normal ms-2 border-start border-secondary ps-2">Admin Panel</span>
                 </a>
                 <a href="admin_pesanan.php" class="nav-link-admin"><i class="bi bi-cart-check me-2"></i>Kelola Pesanan</a>
+                <a href="admin_rekap.php" class="nav-link-admin"><i class="bi bi-bar-chart-line me-2"></i>Rekapitulasi</a>
                 <a href="admin_kategori.php" class="nav-link-admin active"><i class="bi bi-tags me-2"></i>Kelola Kategori</a>
                 <a href="admin_produk.php" class="nav-link-admin"><i class="bi bi-box-seam me-2"></i>Kelola Produk</a>
             </div>

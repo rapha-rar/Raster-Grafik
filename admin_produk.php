@@ -180,6 +180,7 @@ $data_produk[] = $row;
                     <span class="text-secondary fs-6 fw-normal ms-2 border-start border-secondary ps-2">Admin Panel</span>
                 </a>
                 <a href="admin_pesanan.php" class="nav-link-admin"><i class="bi bi-cart-check me-2"></i>Kelola Pesanan</a>
+                <a href="admin_rekap.php" class="nav-link-admin"><i class="bi bi-bar-chart-line me-2"></i>Rekapitulasi</a>
                 <a href="admin_kategori.php" class="nav-link-admin"><i class="bi bi-tags me-2"></i>Kelola Kategori</a>
                 <a href="admin_produk.php" class="nav-link-admin active"><i class="bi bi-box-seam me-2"></i>Kelola Produk</a>
             </div>

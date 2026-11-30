@@ -1,6 +1,8 @@
 <?php
 session_start();
 require_once 'config/database.php';
+require_once 'batalkan_kedaluwarsa.php';
+batalkanPesananKedaluwarsa($koneksi);
 if (!isset($_SESSION['id_user']) || $_SESSION['role'] !== 'admin') {
     header("Location: login.php");
     exit();
@@ -22,7 +24,13 @@ if(isset($_GET['hapus'])){
     header("Location: admin_pesanan.php");
     exit();
 }
-$query_pesanan = mysqli_query($koneksi, "SELECT p.*, u.nama, u.no_whatsapp FROM pesanan p JOIN users u ON p.id_user = u.id_user ORDER BY p.id_pesanan DESC");
+$q = trim($_GET['q'] ?? '');
+$where = '';
+if ($q !== '') {
+    $cari = mysqli_real_escape_string($koneksi, $q);
+    $where = "WHERE p.nomor_invoice LIKE '%$cari%' OR u.nama LIKE '%$cari%' OR u.no_whatsapp LIKE '%$cari%' OR REPLACE(p.status_pesanan, '_', ' ') LIKE '%$cari%' OR REPLACE(p.status_pembayaran, '_', ' ') LIKE '%$cari%'";
+}
+$query_pesanan = mysqli_query($koneksi, "SELECT p.*, u.nama, u.no_whatsapp FROM pesanan p JOIN users u ON p.id_user = u.id_user $where ORDER BY p.id_pesanan DESC");
 $data_pesanan = [];
 while($row = mysqli_fetch_assoc($query_pesanan)){
     $data_pesanan[] = $row;
@@ -47,6 +55,13 @@ while($row = mysqli_fetch_assoc($query_pesanan)){
         .card-admin { background: #ffffff; border: 1px solid #e2e8f0; border-radius: 16px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); }
         .table-admin th { background: #f1f5f9; color: #475569; font-weight: 700; text-transform: uppercase; font-size: 0.75rem; letter-spacing: 0.5px; padding: 1rem; border-bottom: 2px solid #e2e8f0;}
         .table-admin td { padding: 1rem; vertical-align: middle; border-bottom: 1px solid #f1f5f9; }
+        .search-admin-form { width: 100%; max-width: 440px; }
+        .search-admin { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 50px 0 0 50px !important; padding: 0.6rem 1.1rem; font-weight: 500; }
+        .search-admin:focus { border-color: #2373F4; box-shadow: 0 0 0 4px rgba(35, 115, 244, 0.15); }
+        .btn-search-admin { background: #2373F4; color: #ffffff; border: 1px solid #2373F4; border-radius: 0 50px 50px 0 !important; padding: 0 1.2rem; }
+        .btn-search-admin:hover { background: #1d5ec9; border-color: #1d5ec9; color: #ffffff; }
+        .btn-clear-admin { background: #ffffff; color: #64748b; border: 1px solid #cbd5e1; border-left: 0; }
+        .btn-clear-admin:hover { background: #ffffff; color: #dc2626; }
         .badge-soft { padding: 6px 12px; border-radius: 50px; font-weight: 700; font-size: 0.75rem; letter-spacing: 0.5px; }
     </style>
 </head>
@@ -59,6 +74,7 @@ while($row = mysqli_fetch_assoc($query_pesanan)){
                     <span class="text-secondary fs-6 fw-normal ms-2 border-start border-secondary ps-2">Admin Panel</span>
                 </a>
                 <a href="admin_pesanan.php" class="nav-link-admin active"><i class="bi bi-cart-check me-2"></i>Kelola Pesanan</a>
+                <a href="admin_rekap.php" class="nav-link-admin"><i class="bi bi-bar-chart-line me-2"></i>Rekapitulasi</a>
                 <a href="admin_kategori.php" class="nav-link-admin"><i class="bi bi-tags me-2"></i>Kelola Kategori</a>
                 <a href="admin_produk.php" class="nav-link-admin"><i class="bi bi-box-seam me-2"></i>Kelola Produk</a>
             </div>
@@ -69,9 +85,21 @@ while($row = mysqli_fetch_assoc($query_pesanan)){
         </div>
     </nav>
     <div class="container-fluid px-4 pb-5">
-        <div class="d-flex justify-content-between align-items-center mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
             <h3 class="fw-bold m-0"><i class="bi bi-cart-check text-primary me-2"></i>Daftar Pesanan Masuk</h3>
+            <form method="GET" action="admin_pesanan.php" class="search-admin-form" role="search">
+                <div class="input-group">
+                    <input type="search" name="q" class="form-control search-admin" value="<?= htmlspecialchars($q); ?>" placeholder="Cari invoice, nama, WhatsApp, atau status" aria-label="Cari pesanan">
+                    <?php if ($q !== ''): ?>
+                        <a href="admin_pesanan.php" class="btn btn-clear-admin" title="Hapus pencarian" aria-label="Hapus pencarian"><i class="bi bi-x-lg"></i></a>
+                    <?php endif; ?>
+                    <button class="btn btn-search-admin" type="submit" aria-label="Cari"><i class="bi bi-search"></i></button>
+                </div>
+            </form>
         </div>
+        <?php if ($q !== ''): ?>
+            <p class="text-muted fw-medium small mb-3"><?= count($data_pesanan); ?> hasil untuk &ldquo;<?= htmlspecialchars($q); ?>&rdquo;</p>
+        <?php endif; ?>
         <div class="card-admin p-0 overflow-hidden">
             <div class="table-responsive">
                 <table class="table table-admin mb-0">
@@ -128,7 +156,7 @@ while($row = mysqli_fetch_assoc($query_pesanan)){
                         </tr>
                         <?php endforeach; ?>
                         <?php if(empty($data_pesanan)): ?>
-                        <tr><td colspan="6" class="text-center py-5 text-muted"><i class="bi bi-inbox fs-2 d-block mb-2"></i> Belum ada pesanan masuk.</td></tr>
+                        <tr><td colspan="6" class="text-center py-5 text-muted"><i class="bi bi-inbox fs-2 d-block mb-2"></i> <?= ($q !== '') ? 'Tidak ada pesanan yang cocok dengan pencarian.' : 'Belum ada pesanan masuk.'; ?></td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
