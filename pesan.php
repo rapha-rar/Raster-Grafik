@@ -251,7 +251,16 @@ $satuan = $meteran ? 'm²' : 'pcs';
                         </section>
 
                         <section class="step">
-                            <div class="step-head"><span class="step-no">3</span><h2 class="step-title">Pengiriman</h2></div>
+                            <div class="step-head"><span class="step-no">3</span><h2 class="step-title">Metode Pembayaran</h2></div>
+                            <div class="select-wrap"><select name="metode_pembayaran" id="metode_pembayaran" class="form-select" required>
+                                <option value="BCA">BCA</option>
+                                <option value="Mandiri">Mandiri</option>
+                                <option value="QRIS">QRIS</option>
+                            </select><span class="select-chip" aria-hidden="true"><i class="bi bi-chevron-expand"></i></span></div>
+                        </section>
+
+                        <section class="step">
+                            <div class="step-head"><span class="step-no">4</span><h2 class="step-title">Pengiriman</h2></div>
                             <div class="select-wrap"><select name="pengiriman" id="pengiriman" class="form-select" onchange="toggleAlamat()" required>
                                 <option value="ambil_sendiri">Ambil sendiri di toko</option>
                                 <option value="kirim_ojol">Kirim via ojek online (ongkir COD)</option>

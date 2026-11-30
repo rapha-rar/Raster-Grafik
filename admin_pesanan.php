@@ -150,7 +150,7 @@ while($row = mysqli_fetch_assoc($query_pesanan)){
                                 </span>
                             </td>
                             <td class="text-center">
-                                <a href="detail_pesanan.php?id=<?= $row['id_pesanan']; ?>" class="btn btn-sm btn-light border fw-bold rounded-pill px-3 me-1" title="Lihat Detail"><i class="bi bi-eye"></i></a>
+                                <a href="admin_detail_pesanan.php?id=<?= $row['id_pesanan']; ?>" class="btn btn-sm btn-light border fw-bold rounded-pill px-3 me-1" title="Lihat Detail"><i class="bi bi-eye"></i></a>
                                 <button class="btn btn-sm btn-primary fw-bold rounded-pill px-3" data-bs-toggle="modal" data-bs-target="#modalEditStatus<?= $row['id_pesanan']; ?>">Update</button>
                             </td>
                         </tr>

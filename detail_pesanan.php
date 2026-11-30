@@ -194,6 +194,18 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
         .spek dd a:hover { text-decoration: underline; }
         .catatan-box { margin-top: 10px; padding: 12px; background: #ffffff; border-radius: 10px; border: 1px dashed #cbd5e1; font-size: 0.88rem; font-weight: 500; overflow-wrap: anywhere; }
         .catatan-box strong { display: block; font-size: 0.72rem; color: #64748b; margin-bottom: 4px; }
+        .desain-box { margin-top: 10px; padding: 12px; background: #f8fafc; border-radius: 10px; border: 1px solid rgba(87, 142, 245, 0.15); }
+        .desain-box > strong { display: block; font-size: 0.72rem; color: #64748b; margin-bottom: 8px; }
+        .desain-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 10px; }
+        .desain-card { display: flex; flex-direction: column; border: 1px solid #e2e8f0; border-radius: 10px; overflow: hidden; background: #ffffff; text-decoration: none; color: #0f172a; transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s; cursor: pointer; width: 100%; }
+        .desain-card:hover { transform: translateY(-2px); border-color: var(--color-2); box-shadow: 0 6px 16px rgba(35, 115, 244, 0.12); color: #0f172a; }
+        .desain-thumb-wrap { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #f1f5f9; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .desain-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .desain-thumb-wrap .desain-icon { font-size: 2rem; color: var(--color-1); }
+        .desain-ext { position: absolute; top: 6px; right: 6px; background: rgba(15, 23, 42, 0.75); color: #ffffff; font-size: 0.62rem; font-weight: 800; padding: 2px 6px; border-radius: 6px; text-transform: uppercase; line-height: 1.2; }
+        .desain-meta { padding: 6px 8px; display: flex; align-items: center; justify-content: space-between; gap: 6px; border-top: 1px solid #f1f5f9; width: 100%; }
+        .desain-name { font-size: 0.72rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #334155; }
+        .desain-act { font-size: 0.72rem; font-weight: 700; color: var(--color-1); flex-shrink: 0; }
 
         .kirim-box { margin-top: 1.5rem; padding: 14px 16px; border-radius: 12px; background: #f8fafc; border: 1px solid rgba(87, 142, 245, 0.15); font-size: 0.9rem; }
         .kirim-box strong { display: block; font-size: 0.72rem; color: #64748b; margin-bottom: 2px; }
@@ -319,6 +331,17 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                         $img_src = (strpos(trim($thumb), 'http') === 0) ? trim($thumb) : 'public/uploads/produk/' . trim($thumb);
                         $meteran = ($item['tipe_harga'] == 'meteran');
                         $subtotal_item = $item['subtotal'] + $item['biaya_desain_custom'];
+
+                        $berkas_mentah = trim((string) ($item['file_desain'] ?? ''));
+                        $daftar_berkas = [];
+                        if ($berkas_mentah !== '') {
+                            $dec_berkas = json_decode($berkas_mentah, true);
+                            $potongan = is_array($dec_berkas) ? $dec_berkas : explode(',', $berkas_mentah);
+                            foreach ($potongan as $b) {
+                                $b = trim((string) $b);
+                                if ($b !== '') { $daftar_berkas[] = $b; }
+                            }
+                        }
                     ?>
                         <article class="item">
                             <div class="item-head">
@@ -352,14 +375,57 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                                 <div>
                                     <dt>File desain</dt>
                                     <dd>
-                                        <?php if (!empty($item['file_desain'])): ?>
-                                            <a href="public/uploads/file_desain/<?= htmlspecialchars($item['file_desain']); ?>" target="_blank" rel="noopener"><i class="bi bi-file-earmark-check me-1"></i>File terlampir</a>
+                                        <?php if (!empty($daftar_berkas)): ?>
+                                            <span class="text-primary"><i class="bi bi-file-earmark-check me-1"></i><?= count($daftar_berkas); ?> file terlampir</span>
                                         <?php else: ?>
                                             <span class="text-muted">Tidak ada file</span>
                                         <?php endif; ?>
                                     </dd>
                                 </div>
                             </dl>
+
+                            <?php if (!empty($daftar_berkas)): ?>
+                                <div class="desain-box">
+                                    <strong>Lampiran file desain</strong>
+                                    <div class="desain-grid">
+                                        <?php foreach ($daftar_berkas as $nama_file):
+                                            $url_file = (strpos($nama_file, 'public/') === 0 || strpos($nama_file, 'http') === 0)
+                                                ? $nama_file
+                                                : 'public/uploads/file_desain/' . $nama_file;
+                                            $ext_file = strtolower(pathinfo($nama_file, PATHINFO_EXTENSION));
+                                            $adalah_gambar = in_array($ext_file, ['jpg', 'jpeg', 'png', 'webp', 'gif', 'svg'], true);
+                                            $nama_pendek = basename($nama_file);
+                                            $ikon = 'bi-file-earmark-richtext';
+                                            if ($ext_file === 'pdf') { $ikon = 'bi-file-earmark-pdf'; }
+                                            elseif (in_array($ext_file, ['zip', 'rar'], true)) { $ikon = 'bi-file-earmark-zip'; }
+                                        ?>
+                                            <?php if ($adalah_gambar): ?>
+                                                <button type="button" class="desain-card p-0 text-start btn-preview-desain" data-src="<?= htmlspecialchars($url_file); ?>" data-nama="<?= htmlspecialchars($nama_pendek); ?>">
+                                                    <div class="desain-thumb-wrap">
+                                                        <img src="<?= htmlspecialchars($url_file); ?>" alt="<?= htmlspecialchars($nama_pendek); ?>" loading="lazy">
+                                                        <span class="desain-ext"><?= htmlspecialchars($ext_file); ?></span>
+                                                    </div>
+                                                    <div class="desain-meta">
+                                                        <span class="desain-name" title="<?= htmlspecialchars($nama_pendek); ?>"><?= htmlspecialchars($nama_pendek); ?></span>
+                                                        <span class="desain-act"><i class="bi bi-eye"></i></span>
+                                                    </div>
+                                                </button>
+                                            <?php else: ?>
+                                                <a href="<?= htmlspecialchars($url_file); ?>" target="_blank" rel="noopener" class="desain-card">
+                                                    <div class="desain-thumb-wrap">
+                                                        <i class="bi <?= $ikon; ?> desain-icon"></i>
+                                                        <span class="desain-ext"><?= htmlspecialchars($ext_file ?: 'file'); ?></span>
+                                                    </div>
+                                                    <div class="desain-meta">
+                                                        <span class="desain-name" title="<?= htmlspecialchars($nama_pendek); ?>"><?= htmlspecialchars($nama_pendek); ?></span>
+                                                        <span class="desain-act"><i class="bi bi-box-arrow-up-right"></i></span>
+                                                    </div>
+                                                </a>
+                                            <?php endif; ?>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </div>
+                            <?php endif; ?>
 
                             <?php if (!empty($item['_catatan'])): ?>
                                 <div class="catatan-box">
@@ -408,7 +474,7 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                             <?php elseif ($metode_pembayaran == 'bca'): ?>
                                 <span class="chip chip-info mb-2"><i class="bi bi-bank"></i>Transfer Bank BCA</span>
                                 <div class="mt-2">
-                                    <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40'><rect width='120' height='40' rx='6' fill='%23003399'/><text x='14' y='28' font-family='Arial, sans-serif' font-weight='900' font-style='italic' font-size='24' fill='%23ffffff' letter-spacing='1'>BCA</text></svg>" height="28" class="mb-2" alt="BCA">
+                                    <img src="public/images/logo-bca.svg" style="height: 32px; width: auto;" class="mb-2" alt="Bank BCA">
                                     <div class="rek">123 456 7890</div>
                                     <span class="small text-muted fw-medium">a.n PT Raster Grafik Indonesia</span>
                                 </div>
@@ -417,6 +483,13 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                                 <div class="mt-2">
                                     <img src="data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 40'><rect width='120' height='40' rx='6' fill='%2300529C'/><text x='20' y='28' font-family='Arial, sans-serif' font-weight='900' font-style='italic' font-size='24' fill='%23ffffff' letter-spacing='1'>BRI</text></svg>" height="28" class="mb-2" alt="BRI">
                                     <div class="rek">0987 6543 2109 876</div>
+                                    <span class="small text-muted fw-medium">a.n PT Raster Grafik Indonesia</span>
+                                </div>
+                            <?php elseif ($metode_pembayaran == 'mandiri'): ?>
+                                <span class="chip chip-info mb-2"><i class="bi bi-bank"></i>Transfer Bank Mandiri</span>
+                                <div class="mt-2">
+                                    <img src="public/images/logo-mandiri.svg" style="height: 36px; width: auto;" class="mb-2" alt="Bank Mandiri">
+                                    <div class="rek">1234 5678 9012 345</div>
                                     <span class="small text-muted fw-medium">a.n PT Raster Grafik Indonesia</span>
                                 </div>
                             <?php endif; ?>
@@ -453,6 +526,24 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                             </div>
                         <?php endwhile; ?>
                     </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal fade" id="modalPreviewDesain" tabindex="-1" aria-labelledby="modalPreviewLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; overflow: hidden;">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold fs-6 text-truncate" id="modalPreviewLabel">Preview Desain</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body text-center bg-light p-3">
+                    <img id="modalPreviewImg" src="" alt="Preview file desain" class="img-fluid rounded" style="max-height: 70vh;">
+                </div>
+                <div class="modal-footer border-top justify-content-between">
+                    <a id="modalPreviewBuka" href="#" target="_blank" rel="noopener" class="btn btn-light border btn-sm fw-bold rounded-pill px-3"><i class="bi bi-box-arrow-up-right me-1"></i>Buka ukuran penuh</a>
+                    <a id="modalPreviewUnduh" href="#" download class="btn btn-grad-primary btn-sm px-3"><i class="bi bi-download me-1"></i>Unduh file</a>
                 </div>
             </div>
         </div>
@@ -517,6 +608,28 @@ $label_pengiriman = ($pesanan['metode_pengiriman'] == 'kirim_ojol') ? 'Kirim via
                     if (loader) { loader.classList.remove('fade-out'); }
                 });
             });
+
+            const modalEl = document.getElementById('modalPreviewDesain');
+            if (modalEl && typeof bootstrap !== 'undefined') {
+                const modalPreview = new bootstrap.Modal(modalEl);
+                const imgEl = document.getElementById('modalPreviewImg');
+                const labelEl = document.getElementById('modalPreviewLabel');
+                const bukaEl = document.getElementById('modalPreviewBuka');
+                const unduhEl = document.getElementById('modalPreviewUnduh');
+
+                document.querySelectorAll('.btn-preview-desain').forEach(function (btn) {
+                    btn.addEventListener('click', function () {
+                        const src = btn.getAttribute('data-src') || '';
+                        const nama = btn.getAttribute('data-nama') || 'Preview Desain';
+                        imgEl.src = src;
+                        labelEl.textContent = nama;
+                        bukaEl.href = src;
+                        unduhEl.href = src;
+                        unduhEl.setAttribute('download', nama);
+                        modalPreview.show();
+                    });
+                });
+            }
         });
     </script>
 </body>

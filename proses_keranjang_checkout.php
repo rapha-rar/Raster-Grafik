@@ -126,7 +126,8 @@ function petaMetodeBayar($nilai)
 {
     $n = strtolower((string) $nilai);
     if (strpos($n, 'bri') !== false) { return 'bri'; }
-    if (strpos($n, 'bca') !== false || strpos($n, 'mandiri') !== false || strpos($n, 'transfer') !== false) { return 'bca'; }
+    if (strpos($n, 'mandiri') !== false) { return 'mandiri'; }
+    if (strpos($n, 'bca') !== false || strpos($n, 'transfer') !== false) { return 'bca'; }
     return 'qris';
 }
 
@@ -399,7 +400,8 @@ try {
         }
         if ($pengiriman !== 'kirim_ojol') { $alamat = ''; }
 
-        list($id_pesanan, $nomor) = buatPesanan($koneksi, $id_user, [$item], $pengiriman, $alamat, 'qris');
+        $metode = petaMetodeBayar($_POST['metode_pembayaran'] ?? '');
+        list($id_pesanan, $nomor) = buatPesanan($koneksi, $id_user, [$item], $pengiriman, $alamat, $metode);
         tampilkanSukses($nomor, $id_pesanan);
     }
 
